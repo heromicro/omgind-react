@@ -1,6 +1,42 @@
 import * as signinService from '@/services/signin.svc';
 import store, { storeKeys } from '@/utils/store';
 
+function hasFlattenedMenus(menus) {
+  return menus.some((menu) => menu.level > 1 && !menu.parent_id);
+}
+
+function buildMenuTree(menus) {
+  const nodes = new Map();
+
+  function collect(items, nestedParentId) {
+    for (const { children, ...item } of items) {
+      const parentId = nestedParentId || item.parent_id || item.parent_path?.split('/').pop();
+      nodes.set(item.id, { item, parentId });
+      if (children?.length) collect(children, item.id);
+    }
+  }
+
+  collect(menus);
+  const roots = [];
+  for (const { item, parentId } of nodes.values()) {
+    const parent = nodes.get(parentId);
+    const ancestors = new Set([item.id]);
+    let ancestor = parent;
+    while (ancestor && !ancestors.has(ancestor.item.id)) {
+      ancestors.add(ancestor.item.id);
+      ancestor = nodes.get(ancestor.parentId);
+    }
+
+    if (!parent || ancestor) {
+      roots.push(item);
+    } else {
+      parent.item.children ??= [];
+      parent.item.children.push(item);
+    }
+  }
+  return roots;
+}
+
 export default {
   namespace: 'global',
 
@@ -60,27 +96,29 @@ export default {
       store.remove('admin-current-user-menu');
       const skey = storeKeys.MenuCache;
       let list = store.getExpirableItem(skey);
+      if (list && hasFlattenedMenus(list)) {
+        store.remove(skey);
+        list = null;
+      }
       if (!list) {
         const response = yield call(signinService.queryMenuTree);
-
-        console.log(' -----  dddd ===== ', response);
 
         const { code, burden } = response;
         if (code === 0) {
           if (burden.list) {
             list = burden.list;
-            store.setExpirableItem(skey, burden.list, 10);
+            if (!hasFlattenedMenus(list)) {
+              store.setExpirableItem(skey, list, 10);
+            }
           }
         }
       }
 
-      const menuData = list || [];
+      const menuData = buildMenuTree(list || []);
       yield put({
         type: 'saveMenus',
         payload: menuData,
       });
-
-      console.log(' ----- ===== menuData ----- ', menuData);
 
       const menuPaths = {};
       const menuMap = {};

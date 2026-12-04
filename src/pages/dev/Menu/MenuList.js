@@ -234,27 +234,6 @@ class MenuList extends PureComponent {
     this.clearSelectRows();
   }
 
-  /*
-  handleTreeLoad = loadedKeys => {
-    const {
-      key,
-      children,
-      dataRef: { id },
-    } = loadedKeys;
-    if (children) {
-      resolve();
-      return;
-    }
-
-    this.dispatch({
-      type: 'sysmenu/fetchTree',
-      // payload: {pid: id}
-    });
-
-    console.log(' ---- -- ==== = == ', loadedKeys);
-  };
-*/
-
   renderDetailInfo() {
     return <MenuDetail width={600} onClose={this.onDetailInfoClose} />;
   }
@@ -262,32 +241,6 @@ class MenuList extends PureComponent {
   renderDataForm() {
     return <MenuCard onCancel={this.handleFormCancel} onSubmit={this.handleFormSubmit} />;
   }
-
-  renderTreeNodes = (data) =>
-    data.map((item) => {
-      if (item.children) {
-        return (
-          <Tree.TreeNode
-            title={item.name}
-            key={item.id}
-            dataRef={item}
-            hasChildren={!item.is_leaf}
-            isLeaf={item.is_leaf}
-          >
-            {this.renderTreeNodes(item.children)}
-          </Tree.TreeNode>
-        );
-      }
-      return (
-        <Tree.TreeNode
-          title={item.name}
-          key={item.id}
-          hasChildren={!item.is_leaf}
-          isLeaf={item.is_leaf}
-          dataRef={item}
-        />
-      );
-    });
 
   renderSearchForm() {
     return (
@@ -324,7 +277,7 @@ class MenuList extends PureComponent {
       global: { menuPaths },
     } = this.props;
 
-    const { selectedRowKeys, selectedRows } = this.state;
+    const { selectedRowKeys, selectedRows, treeSelectedKeys } = this.state;
     let hasview = checkActionPermission(menuPaths, 'view');
 
     const columns = [
@@ -446,35 +399,17 @@ class MenuList extends PureComponent {
             }}
           >
             <Tree
+              fieldNames={{ title: 'name', key: 'id', children: 'children' }}
+              treeData={treeData}
               expandedKeys={expandedKeys}
+              selectedKeys={treeSelectedKeys}
               onSelect={(keys) => {
-                this.setState({
-                  treeSelectedKeys: keys,
-                });
-
+                this.setState({ treeSelectedKeys: keys, selectedRowKeys: [], selectedRows: [] });
                 const {
                   sysmenu: { search },
                 } = this.props;
-
-                const item = {
-                  pid: undefined,
-                };
-
-                if (keys.length > 0) {
-                  [item.pid] = keys;
-                }
-
-                if (!item.pid) {
-                  search.level = 1;
-                } else {
-                  delete search.level;
-                }
-
-                this.dispatch({
-                  type: 'sysmenu/fetch',
-                  search: { ...search, ...item },
-                  pagination: {},
-                });
+                const [pid] = keys;
+                this.refetch({ search: { ...search, pid, level: pid ? undefined : 1 } });
               }}
               onExpand={(keys) => {
                 this.dispatch({
@@ -482,12 +417,7 @@ class MenuList extends PureComponent {
                   payload: keys,
                 });
               }}
-              // fieldNames={{title: "name", key: "id", children: "children"}}
-              treeData={treeData}
-              // loadData={this.handleTreeLoad}
-            >
-              {this.renderTreeNodes(treeData)}
-            </Tree>
+            />
           </Layout.Sider>
           <Layout.Content>
             <Card size="small" bordered={false}>

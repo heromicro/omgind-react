@@ -13,6 +13,6 @@ export default defineConfig({
   mfsu: false,
   theme: { 'primary-color': '#1890ff', ...require('@ant-design/antd-theme-variable') },
   proxy: {
-    '/api/': { target: 'http://127.0.0.1:10088/', changeOrigin: true },
+    '/api/': { target: 'http://127.0.0.1:10087/', changeOrigin: true },
   },
 });

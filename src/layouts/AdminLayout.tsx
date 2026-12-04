@@ -2,7 +2,7 @@ import { MenuIconRegistry } from '@/components/MenuIcon';
 import React from 'react';
 import { connect, Link, Outlet, useLocation, history } from '@umijs/max';
 import { ProLayout } from '@ant-design/pro-components';
-import { Dropdown } from 'antd';
+import { Dropdown, Grid } from 'antd';
 import { UserOutlined } from '@ant-design/icons';
 import UpdatePasswordDialog from '@/components/UpdatePasswordDialog';
 import context from '@/utils/context';
@@ -12,7 +12,7 @@ import logo from '../assets/logo.svg';
 interface MenuNode {
   id: string;
   name: string;
-  is_show: boolean;
+  is_show?: boolean | null;
   router?: string;
   icon?: string;
   children?: MenuNode[];
@@ -33,10 +33,26 @@ interface AdminLayoutProps {
   };
   dispatch: (action: { type: string; pathname?: string }) => void;
   location: ReturnType<typeof useLocation>;
+  narrowScreen: boolean;
+}
+
+function findOpenMenuKeys(routes: MenuRoute[], pathname: string): string[] | undefined {
+  for (const route of routes) {
+    const childKeys = route.children && findOpenMenuKeys(route.children, pathname);
+    if (childKeys) return [route.key, ...childKeys];
+    if (route.path === pathname) return [];
+  }
+  return undefined;
 }
 
 class AdminLayout extends React.PureComponent<AdminLayoutProps> {
-  state = { passwordVisible: false };
+  state: {
+    passwordVisible: boolean;
+    collapsed?: boolean;
+    menuOpenState?: { pathname: string; keys: string[] };
+  } = {
+    passwordVisible: false,
+  };
 
   componentDidMount() {
     this.props.dispatch({ type: 'global/fetchUser' });
@@ -49,7 +65,7 @@ class AdminLayout extends React.PureComponent<AdminLayoutProps> {
   buildMenuRoutes(items: MenuNode[] = [], depth = 0): MenuRoute[] {
     const routes: MenuRoute[] = [];
     for (const item of items) {
-      if (!item.name || !item.is_show) continue;
+      if (!item.name || item.is_show === false) continue;
       routes.push({
         key: item.id,
         menuDepth: depth,
@@ -98,13 +114,27 @@ class AdminLayout extends React.PureComponent<AdminLayoutProps> {
 
   render() {
     const { global, location } = this.props;
+    const { collapsed, menuOpenState } = this.state;
+    const routes = this.buildMenuRoutes(global.menus);
+    const openKeys = menuOpenState?.pathname === location.pathname
+      ? menuOpenState.keys
+      : findOpenMenuKeys(routes, location.pathname) || [];
+
     return (
       <ProLayout
         title={global.title}
         logo={logo}
         layout="mix"
+        siderMenuType="sub"
+        splitMenus={false}
+        collapsed={collapsed ?? this.props.narrowScreen}
+        onCollapse={(nextCollapsed) => this.setState({ collapsed: nextCollapsed })}
         location={location}
-        route={{ path: '/', children: this.buildMenuRoutes(global.menus) }}
+        route={{ path: '/', children: routes }}
+        openKeys={openKeys}
+        onOpenChange={(keys) => {
+          this.setState({ menuOpenState: { pathname: location.pathname, keys } });
+        }}
         menuItemRender={this.renderMenuItem}
         avatarProps={{
           icon: <UserOutlined />,
@@ -125,8 +155,9 @@ class AdminLayout extends React.PureComponent<AdminLayoutProps> {
 }
 
 // Router hooks stay at the boundary; layout behavior lives in the class.
-function RoutedAdminLayout(props: Omit<AdminLayoutProps, 'location'>) {
+function RoutedAdminLayout(props: Omit<AdminLayoutProps, 'location' | 'narrowScreen'>) {
   const location = useLocation();
-  return <AdminLayout {...props} location={location} />;
+  const { md } = Grid.useBreakpoint();
+  return <AdminLayout {...props} location={location} narrowScreen={md === false} />;
 }
 export default connect(({ global }) => ({ global }))(RoutedAdminLayout);
