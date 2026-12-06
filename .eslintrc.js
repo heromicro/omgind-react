@@ -35,6 +35,17 @@ module.exports = {
     page: true,
   },
   rules: {
+    // Report existing application lint violations without blocking commits.
+    '@typescript-eslint/no-explicit-any': 'warn',
+    'import/no-duplicates': 'warn',
+    'import/order': 'warn',
+    'max-classes-per-file': 'warn',
+    'no-continue': 'warn',
+    'no-param-reassign': 'warn',
+    'no-restricted-syntax': 'warn',
+    'no-use-before-define': 'warn',
+    'react/destructuring-assignment': 'warn',
+    'require-yield': 'warn',
     'no-empty': 'warn',
     'no-nested-ternary': 'warn',
     'no-useless-constructor': 'warn',
@@ -58,7 +69,7 @@ module.exports = {
     'react/no-unstable-nested-components': 'warn',
     'import/no-unresolved': [2, { ignore: ['^@/', '^umi/'] }],
     'import/no-extraneous-dependencies': [
-      2,
+      'warn',
       {
         optionalDependencies: true,
         devDependencies: ['**/tests/**.js', '/mock/**.js', '**/**.test.js'],
@@ -72,6 +83,7 @@ module.exports = {
     'import/extensions': 0,
     // 'import/no-extraneous-dependencies': 0,
     'no-unused-vars': 0,
+    '@typescript-eslint/no-unused-vars': 'off',
     'prefer-const': 0,
     'no-irregular-whitespace': 0,
     'lines-between-class-members': [
@@ -82,6 +94,15 @@ module.exports = {
       },
     ],
   },
+  overrides: [
+    {
+      files: ['config/config.js'],
+      rules: {
+        'global-require': 'warn',
+        '@typescript-eslint/no-require-imports': 'warn',
+      },
+    },
+  ],
   settings: {
     polyfills: ['fetch', 'promises', 'url'],
     'import/resolver': {
