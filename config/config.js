@@ -5,9 +5,6 @@ export default defineConfig({
   title: 'OMGIND',
   antd: {},
   dva: {},
-
-  plugins: ['@umijs/plugins/dist/antd', '@umijs/plugins/dist/dva', '@umijs/plugins/dist/locale'],
-
   locale: { default: 'zh-CN', antd: true, baseNavigator: false },
   routes: pageRoutes,
   hash: true,
