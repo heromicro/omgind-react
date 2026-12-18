@@ -1,16 +1,14 @@
-import React from 'react';
-import type { ProFormInstance } from '@ant-design/pro-components';
-import { Form, Button, Switch, message, Drawer, Input, Space, Row, Col } from 'antd';
 import { SaveFilled } from '@ant-design/icons';
+import type { ProFormInstance } from '@ant-design/pro-components';
+import { Button, Col, Drawer, Form, Input, Row, Space, Switch } from 'antd';
+import React from 'react';
 
 import { connect } from '@umijs/max';
 
-import * as lod from 'lodash';
 import PButton from '@/components/PermButton';
+import * as lod from 'lodash';
 
 import DistrictCascader from '@/components/cascader/DistrictCascader';
-
-import { SysDistrctItem } from '@/scheme/sysdistrict.sch';
 
 import styles from './DistrictDetail.less';
 
@@ -93,6 +91,7 @@ class DistrictDrawerForm extends React.PureComponent {
     return (
       <Drawer
         {...restProps}
+        zIndex={2000}
         title={lod.isEmpty(formData) ? formTitle : `${formTitle}--${formData.name}`}
         open={formDrawerOpen}
         destroyOnClose

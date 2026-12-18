@@ -1,38 +1,21 @@
-import { useLocation } from '@umijs/max';
-import React, { PureComponent } from 'react';
-import { connect } from '@umijs/max';
-import {
-  Form,
-  Row,
-  Col,
-  Card,
-  Input,
-  Button,
-  Cascader,
-  Modal,
-  Badge,
-  Space,
-  Tag,
-  Select,
-} from 'antd';
 import type { ColumnsState, ProColumns } from '@ant-design/pro-components';
-import { ProTable, TableDropdown } from '@ant-design/pro-components';
+import { ProTable } from '@ant-design/pro-components';
+import { connect, history, useLocation } from '@umijs/max';
+import { Button, Card, Col, Form, Input, Modal, Row, Select, Space, Tag } from 'antd';
 import qs from 'qs';
-import { history } from '@umijs/max';
+import React, { PureComponent } from 'react';
 
+import PButton from '@/components/PermButton';
 import PageHeaderLayout from '@/layouts/PageHeaderLayout';
 import { showPButtons } from '@/utils/uiutil';
-import PButton from '@/components/PermButton';
 
-import { formatDate } from '@/utils/datetime';
 import { SysDistrctItem } from '@/scheme/sysdistrict.sch';
-import DistrictCascader from '@/components/cascader/DistrictCascader';
 
 import { makeupSortKey } from '@/utils/urlutil';
 
-import DistrictCard from './DistrictCard';
-import DistrictDetail from './DistrictDetail';
+import DistrictDetails from './DistrictDetail';
 import DistrictDrawerForm from './DistrictDrawerForm';
+import { openDistrict } from './districtHistory';
 
 import styles from './DistrictList.less';
 
@@ -243,15 +226,6 @@ class DistrictList extends PureComponent {
     this.clearSelectRows();
   };
 
-  onDetailDrawerClose = () => {
-    console.log(' ----- - ==== = -- cancel');
-
-    this.dispatch({
-      type: 'sysdistrict/changeDetailDrawerOpen',
-      payload: false,
-    });
-  };
-
   onDataFormClose = () => {
     console.log(' ------ = === - - cancel');
 
@@ -340,21 +314,6 @@ class DistrictList extends PureComponent {
     });
   };
 
-  onClickShowDetail = (item) => {
-    this.dispatch({
-      type: 'sysdistrict/loadDetail',
-      payload: {
-        record: item,
-      },
-    });
-  };
-
-  renderItemDetail() {
-    return (
-      <DistrictDetail width={850} onClose={this.onDetailDrawerClose} onAddClick={this.onAddClick} />
-    );
-  }
-
   renderDrawerForm() {
     return <DistrictDrawerForm width={850} onSubmit={this.onDataFormSubmit} />;
   }
@@ -388,6 +347,7 @@ class DistrictList extends PureComponent {
       loading,
       sysdistrict: {
         data: { list, pagination },
+        formDrawerOpen,
       },
     } = this.props;
 
@@ -618,7 +578,7 @@ class DistrictList extends PureComponent {
               type="link"
               code="view"
               onClick={() => {
-                this.onClickShowDetail(record);
+                openDistrict(record.id);
               }}
             >
               查看
@@ -704,7 +664,11 @@ class DistrictList extends PureComponent {
             </div>
           </div>
         </Card>
-        {this.renderItemDetail()}
+        <DistrictDetails
+          onAddClick={this.onAddClick}
+          onEdit={this.onItemEditClick}
+          formOpen={formDrawerOpen}
+        />
         {this.renderDrawerForm()}
       </PageHeaderLayout>
     );

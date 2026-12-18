@@ -1,10 +1,13 @@
 .drawerFooter {
   display: flex;
-  flex-flow: row nowrap;
+  flex-flow: row wrap;
   justify-content: space-between;
+}
 
-  //   .left {
-  //   }
-  //   .right {
-  //   }
+@media (prefers-reduced-motion: reduce) {
+  .detail :global(.ant-drawer-content-wrapper),
+  .detail :global(.ant-drawer-mask) {
+    transition-duration: 1ms !important;
+    animation-duration: 1ms !important;
+  }
 }

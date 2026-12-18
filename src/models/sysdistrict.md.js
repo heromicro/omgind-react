@@ -20,11 +20,9 @@ export default {
     formType: '',
     formTitle: '',
     formID: '',
-    detailDrawerOpen: false,
     formDrawerOpen: false,
     formVisible: false,
     formData: {},
-    detailData: {},
   },
   effects: {
     *fetch({ search, pagination }, { call, put, select }) {
@@ -68,16 +66,10 @@ export default {
     *loadForm({ payload }, { put }) {
       console.log(' ----- ======  111111  ');
 
-      yield [
-        put({
-          type: 'changeDetailDrawerOpen',
-          payload: false,
-        }),
-        put({
-          type: 'changeFormDrawerOpen',
-          payload: true,
-        }),
-      ];
+      yield put({
+        type: 'changeFormDrawerOpen',
+        payload: true,
+      });
 
       yield [
         put({
@@ -138,29 +130,6 @@ export default {
           put({
             type: 'changeFormVisible',
             payload: true,
-          }),
-        ];
-      }
-    },
-    *loadDetail({ payload }, { call, put, select }) {
-      yield put({
-        type: 'changeDetailDrawerOpen',
-        payload: true,
-      });
-      let { record } = payload;
-      // yield put({
-      //   type: 'saveDetailData',
-      //   payload: record,
-      // });
-
-      const response = yield call(districtService.view, record.id);
-      console.log(' -- --- - === == ', response);
-      const { code, burden } = response;
-      if (code === 0) {
-        yield [
-          put({
-            type: 'saveDetailData',
-            payload: burden,
           }),
         ];
       }
@@ -304,9 +273,6 @@ export default {
     savePagination(state, { payload }) {
       return { ...state, pagination: payload };
     },
-    changeDetailDrawerOpen(state, { payload }) {
-      return { ...state, detailDrawerOpen: payload };
-    },
     changeFormVisible(state, { payload }) {
       if (payload) {
         return { ...state, formDrawerOpen: payload, formVisible: payload };
@@ -339,9 +305,6 @@ export default {
     },
     changeSubmitting(state, { payload }) {
       return { ...state, submitting: payload };
-    },
-    saveDetailData(state, { payload }) {
-      return { ...state, detailData: payload };
     },
   },
 };
