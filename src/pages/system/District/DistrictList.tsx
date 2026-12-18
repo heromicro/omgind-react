@@ -1,8 +1,8 @@
 import type { ColumnsState, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { connect, history, useLocation } from '@umijs/max';
-import { Button, Card, Col, Form, Input, Modal, Row, Select, Space, Tag } from 'antd';
-import qs from 'qs';
+import { Card, Modal, Select, Space, Spin, Tag } from 'antd';
+import isEqual from 'lodash/isEqual';
 import React, { PureComponent } from 'react';
 
 import PButton from '@/components/PermButton';
@@ -18,69 +18,82 @@ import DistrictDrawerForm from './DistrictDrawerForm';
 import { openDistrict } from './districtHistory';
 
 import styles from './DistrictList.less';
+import { pageSearch, pageSizes, readPagination, type Pagination } from './districtPagination';
 
-@connect((state) => ({
-  loading: state.loading.models.sysdistrict,
-  sysdistrict: state.sysdistrict,
-}))
-class DistrictList extends PureComponent {
-  formRef = React.createRef();
-  searchFormRef = React.createRef();
-  actionRef = React.createRef();
+type Props = {
+  location: ReturnType<typeof useLocation>;
+  dispatch: (action: object) => void;
+  loading: boolean;
+  sysdistrict: {
+    data: { list: SysDistrctItem[]; total: number };
+    refreshVersion: number;
+    formDrawerOpen: boolean;
+  };
+};
 
-  //
-  constructor(props) {
-    super(props);
+function navigate(pagination?: Pagination, correct = false) {
+  const { pathname, search, hash, state } = history.location;
+  const next = pageSearch(search, pagination);
+  if (search === next) return;
+  const target = { pathname, search: next, hash };
+  if (correct) history.replace(target, state);
+  else history.push(target, state);
+}
 
-    this.state = {
-      selectedRowKeys: [],
-      selectedRows: [],
-      columnsStateMap: {
-        name_en: { order: 2 },
-        initials: { order: 3 },
-        sname: { show: true, order: 4 },
-        sname_en: { order: 5 },
-        abbr: { order: 6 },
-        pinyin: { order: 7 },
-        merge_name: { show: false, order: 8 },
-        merge_sname: { show: false, order: 9 },
-        suffix: { order: 10 },
-        tree_id: { show: true, order: 11 },
-        tree_level: { order: 12 },
-        tree_left: { order: 13 },
-        tree_right: { order: 14 },
-        is_leaf: { order: 15 },
-        zip_code: { order: 16 },
-        area_code: { order: 17 },
-        is_active: { order: 18 },
-        is_real: { order: 19 },
-        is_hot: { order: 20 },
-        is_direct: { order: 21 },
-        sort: { order: 22 },
-        extra: { order: 23 },
-      },
-      countries: [],
-      provinces: [],
-      cities: [],
-      pid: null,
-    };
-  }
+const initialState = {
+  selectedRowKeys: [] as React.Key[],
+  selectedRows: [] as SysDistrctItem[],
+  columnsStateMap: {
+    name_en: { order: 2 },
+    initials: { order: 3 },
+    sname: { show: true, order: 4 },
+    sname_en: { order: 5 },
+    abbr: { order: 6 },
+    pinyin: { order: 7 },
+    merge_name: { show: false, order: 8 },
+    merge_sname: { show: false, order: 9 },
+    suffix: { order: 10 },
+    tree_id: { show: true, order: 11 },
+    tree_level: { order: 12 },
+    tree_left: { order: 13 },
+    tree_right: { order: 14 },
+    is_leaf: { order: 15 },
+    zip_code: { order: 16 },
+    area_code: { order: 17 },
+    is_active: { order: 18 },
+    is_real: { order: 19 },
+    is_hot: { order: 20 },
+    is_direct: { order: 21 },
+    sort: { order: 22 },
+    extra: { order: 23 },
+  } as Record<string, ColumnsState>,
+  countries: [] as SysDistrctItem[],
+  provinces: [] as SysDistrctItem[],
+  cities: [] as SysDistrctItem[],
+  country: undefined as string,
+  province: undefined as string,
+  city: undefined as string,
+  search: {},
+  filters: {},
+  sort: {} as Record<string, 'ascend' | 'descend'>,
+  revision: 0,
+};
+
+class DistrictList extends PureComponent<Props, typeof initialState> {
+  private lastQuery?: object;
+
+  state = initialState;
 
   componentDidMount() {
-    const { location } = this.props;
-
-    // console.log(' -- --- == == = --- location: ', location);
-
-    this.refetch({ pagination: { pageSize: 10, current: 1 } });
-
+    this.mounted = true;
+    this.syncList();
     const { dispatch } = this.props;
-
     dispatch({
       type: 'sysdistrict/fetchAllDistricts',
       params: { pid: '', is_real: true },
       callback: (res) => {
         this.setState({
-          countries: res,
+          countries: res || [],
         });
       },
     });
@@ -171,44 +184,92 @@ class DistrictList extends PureComponent {
     });
   };
 
-  onMainTableChange = (pagination, filter, sorter) => {
-    const { pid } = this.state;
-    let search = { pid };
+  componentDidUpdate() {
+    this.syncList();
+  }
 
-    let nsort = makeupSortKey(sorter);
+  private mounted = false;
 
-    console.log(' -------- ===== pid ', pid);
+  componentWillUnmount() {
+    this.mounted = false;
+  }
 
-    if (this.searchFormRef.current) {
-      let params = this.searchFormRef.current.getFieldsValue(true);
-      search = { pid, ...params };
+  // A form update may render before Umi publishes the matching URL.
+  syncList = () => {
+    const { location, sysdistrict } = this.props;
+    if (location.search !== history.location.search) return;
+    const { current, pageSize, needsCorrection } = readPagination(location.search);
+    if (needsCorrection) {
+      navigate({ current, pageSize }, true);
+      return;
     }
-    console.log(' -------- ===== search ', search);
-    if (!pid) {
-      delete search.pid;
-    }
-    this.refetch({ search, pagination });
+    const { search, filters, sort, revision } = this.state;
+    const params = { ...search, ...filters, ...makeupSortKey(sort), current, pageSize };
+    const query = { params, revision, refreshVersion: sysdistrict.refreshVersion };
+    if (isEqual(this.lastQuery, query)) return;
+    this.lastQuery = query;
     this.clearSelectRows();
+    this.dispatch({
+      type: 'sysdistrict/fetch',
+      params,
+      onTotal: (total: number) => {
+        if (
+          !this.mounted ||
+          this.lastQuery !== query ||
+          location.search !== history.location.search
+        )
+          return;
+        const last = Math.max(1, Math.ceil(total / pageSize));
+        if (current > last) navigate({ current: last, pageSize }, true);
+      },
+    });
+  };
+
+  refresh = () => this.setState(({ revision }) => ({ revision: revision + 1 }));
+
+  onMainTableChange = (pagination, filters, sorter, { action }) => {
+    const { current, pageSize } = readPagination(history.location.search);
+    if (action === 'paginate') {
+      navigate({
+        current: pagination.pageSize === pageSize ? pagination.current : 1,
+        pageSize: pagination.pageSize,
+      });
+      return;
+    }
+    const sort = {};
+    (Array.isArray(sorter) ? sorter : [sorter]).forEach(({ field, order }) => {
+      if (field && order) sort[field] = order;
+    });
+    const active = Object.fromEntries(Object.entries(filters).filter(([, value]) => value != null));
+    if (current !== 1) navigate({ current: 1, pageSize });
+    this.setState({ sort, filters: active });
   };
 
   onResetFormClick = () => {
-    this.formRef.current.resetFields();
-    const { location } = this.props;
-    history.push({ pathname: location.pathname });
-
-    this.refetch();
+    navigate();
+    this.setState(({ revision }) => ({
+      country: undefined,
+      province: undefined,
+      city: undefined,
+      provinces: [],
+      cities: [],
+      search: {},
+      filters: {},
+      sort: {},
+      revision: revision + 1,
+    }));
   };
 
   onSearchFormSubmit = (values) => {
-    if (!values.q) {
-      return;
-    }
-
-    this.refetch({
-      search: values,
-      pagination: {},
-    });
-    this.clearSelectRows();
+    const { country, province, city } = this.state;
+    const { current, pageSize } = readPagination(history.location.search);
+    const search = Object.fromEntries(
+      Object.entries({ ...values, pid: city || province || country }).filter(
+        ([, value]) => value != null && value !== ''
+      )
+    );
+    if (current !== 1) navigate({ current: 1, pageSize });
+    this.setState(({ revision }) => ({ search, revision: revision + 1 }));
   };
 
   onDataFormSubmit = (data) => {
@@ -218,9 +279,6 @@ class DistrictList extends PureComponent {
     dispatch({
       type: 'sysdistrict/submit',
       payload: data,
-      callback: (success) => {
-        return { tree_id__order: 'desc', tree_left__order: 'asc' };
-      },
     });
 
     this.clearSelectRows();
@@ -240,76 +298,24 @@ class DistrictList extends PureComponent {
     dispatch(action);
   };
 
-  refetch = ({ search = {}, pagination = {} } = {}) => {
-    const { location } = this.props;
-
-    // console.log(' ---- ----- ===== 9999 == location ', location);
-    let params = qs.parse(location.search, { ignoreQueryPrefix: true });
-    // console.log(' --------- ===== 9999 == params ', params);
-
+  onCountrySelectChange = (country: string) => {
+    this.setState({ country, province: undefined, city: undefined, provinces: [], cities: [] });
     this.dispatch({
-      type: 'sysdistrict/fetch',
-      search: { ...params, ...search },
-      pagination,
-    });
-  };
-
-  parentFieldChanged = (values: string[]) => {
-    // console.log(" -- -- -- ===== ---- values ", values);
-  };
-
-  onDistrictChange = (value: string[], selectedOptions: []) => {
-    console.log(' ----- ====== ===== value ', value);
-    console.log(' ----- ====== ===== selectedOptions ', selectedOptions);
-  };
-
-  onCountrySelectChange = (value, option: SysDistrctItem) => {
-    console.log(' ----- ====== ===== country ', value);
-    console.log(' ----- ====== =====  country option: ', option);
-
-    const { dispatch } = this.props;
-
-    dispatch({
       type: 'sysdistrict/fetchAllDistricts',
-      params: { pid: value, is_real: true },
+      params: { pid: country, is_real: true },
       callback: (res) => {
-        this.setState({
-          provinces: res,
-          pid: value,
-        });
+        if (this.state.country === country) this.setState({ provinces: res || [] });
       },
     });
   };
 
-  onProvinceSelectChange = (value, option: SysDistrctItem) => {
-    console.log(' ----- ====== ===== province ', value);
-    console.log(' ----- ====== =====  province option: ', option);
-
-    const { dispatch } = this.props;
-
-    dispatch({
+  onProvinceSelectChange = (province: string) => {
+    this.setState({ province, city: undefined, cities: [] });
+    this.dispatch({
       type: 'sysdistrict/fetchAllDistricts',
-      params: { pid: value, is_real: true },
+      params: { pid: province, is_real: true },
       callback: (res) => {
-        this.setState({
-          cities: res,
-          pid: value,
-        });
-      },
-    });
-  };
-
-  onCitySelectChange = (value, option: SysDistrctItem) => {
-    const { dispatch } = this.props;
-
-    dispatch({
-      type: 'sysdistrict/fetchAllDistricts',
-      params: { pid: value, is_real: true },
-      callback: (res) => {
-        console.log(' ------- ======= res ', res);
-        this.setState({
-          pid: value,
-        });
+        if (this.state.province === province) this.setState({ cities: res || [] });
       },
     });
   };
@@ -318,35 +324,11 @@ class DistrictList extends PureComponent {
     return <DistrictDrawerForm width={850} onSubmit={this.onDataFormSubmit} />;
   }
 
-  renderSearchForm() {
-    return (
-      <Form ref={this.formRef} onFinish={this.onSearchFormSubmit}>
-        <Row gutter={16}>
-          <Col span={8}>
-            <Form.Item name="q">
-              <Input placeholder="请输入需要查询的内容" />
-            </Form.Item>
-          </Col>
-          <Col span={8}>
-            <div style={{ overflow: 'hidden', paddingTop: 4 }}>
-              <Button type="primary" htmlType="submit">
-                查询
-              </Button>
-              <Button style={{ marginLeft: 8 }} onClick={this.onResetFormClick}>
-                重置
-              </Button>
-            </div>
-          </Col>
-        </Row>
-      </Form>
-    );
-  }
-
   render() {
     const {
       loading,
       sysdistrict: {
-        data: { list, pagination },
+        data: { list, total },
         formDrawerOpen,
       },
     } = this.props;
@@ -365,46 +347,29 @@ class DistrictList extends PureComponent {
         title: '父级',
         dataIndex: 'pid',
         hideInTable: true,
-        renderFormItem: (schema, config, form) => {
-          // console.log(' ---- ======== 0000000 == schema= ', schema);
-          // console.log(' ---- ======== 0000000 == config= ', config);
-
-          if (config.type === 'form') {
-            return null;
-          }
-
-          const rest = {
-            value: form.getFieldValue(`${schema.dataIndex}`),
-            onChange: (value) => {
-              // console.log(' ---- ======== 0000000 === ', value);
-              const newValues = {};
-              newValues[`${schema.dataIndex}`] = value;
-              form.setFieldsValue(newValues);
-            },
-          };
-          return (
-            <Space wrap {...rest}>
-              <Select
-                style={{ width: 90 }}
-                onChange={this.onCountrySelectChange}
-                options={countries.map((oitem) => ({ label: oitem.name, value: oitem.id }))}
-              />
-              <Select
-                style={{ width: 90 }}
-                onChange={this.onProvinceSelectChange}
-                options={provinces.map((oitem) => ({ label: oitem.name, value: oitem.id }))}
-              />
-              <Select
-                onChange={this.onCitySelectChange}
-                style={{ width: 90 }}
-                options={cities.map((oitem) => ({ label: oitem.name, value: oitem.id }))}
-              />
-            </Space>
-          );
-          // return <DistrictCascader onChange={this.onDistrictChange} />
-        },
+        formItemRender: () => (
+          <Space wrap>
+            <Select
+              style={{ width: 90 }}
+              value={this.state.country}
+              onChange={this.onCountrySelectChange}
+              options={countries.map((oitem) => ({ label: oitem.name, value: oitem.id }))}
+            />
+            <Select
+              style={{ width: 90 }}
+              value={this.state.province}
+              onChange={this.onProvinceSelectChange}
+              options={provinces.map((oitem) => ({ label: oitem.name, value: oitem.id }))}
+            />
+            <Select
+              value={this.state.city}
+              onChange={(city) => this.setState({ city })}
+              style={{ width: 90 }}
+              options={cities.map((oitem) => ({ label: oitem.name, value: oitem.id }))}
+            />
+          </Space>
+        ),
       },
-
       {
         title: '名称',
         dataIndex: 'name',
@@ -445,29 +410,31 @@ class DistrictList extends PureComponent {
       {
         title: '行政后缀',
         dataIndex: 'suffix',
-        hideInSearch: true,
+        search: false,
       },
       {
         title: '邮编',
         dataIndex: 'zip_code',
-        hideInSearch: true,
+        search: false,
       },
       {
         title: '区号',
         dataIndex: 'area_code',
-        hideInSearch: true,
+        search: false,
       },
       {
         title: '树ID',
         dataIndex: 'tree_id',
         valueType: 'digit',
-        sorter: { compare: (a, b) => a.tree_id - b.tree_id, multiple: 1 },
+        sorter: { multiple: 1 },
+        sortOrder: this.state.sort.tree_id || null,
       },
       {
         title: '树层级',
         dataIndex: 'tree_level',
         valueType: 'digit',
-        sorter: { compare: (a, b) => a.tree_level - b.tree_level, multiple: 2 },
+        sorter: { multiple: 2 },
+        sortOrder: this.state.sort.tree_level || null,
       },
       {
         title: '树左值',
@@ -557,19 +524,19 @@ class DistrictList extends PureComponent {
       {
         title: '排序',
         dataIndex: 'sort',
-        hideInSearch: true,
+        search: false,
       },
       {
         title: '备注',
         dataIndex: 'extra',
-        hideInSearch: true,
+        search: false,
         width: '180px',
         ellipsis: true,
       },
       {
         title: '操作',
         dataIndex: 'option',
-        hideInSearch: true,
+        search: false,
         fixed: 'right',
         width: '60px',
         render: (val, record, row) => {
@@ -588,11 +555,15 @@ class DistrictList extends PureComponent {
       },
     ];
 
+    const { current, pageSize } = readPagination(this.props.location.search);
     const paginationProps = {
       showSizeChanger: true,
       showQuickJumper: true,
-      showTotal: (total) => <span>共{total}条</span>,
-      ...pagination,
+      showTotal: (count) => <span>共{count}条</span>,
+      current,
+      pageSize,
+      total,
+      pageSizeOptions: pageSizes,
     };
 
     const breadcrumbList = [{ title: '系统管理' }, { title: '行政区域', href: '/system/district' }];
@@ -601,11 +572,8 @@ class DistrictList extends PureComponent {
       <PageHeaderLayout title="行政区域" breadcrumbList={breadcrumbList}>
         <Card size="small" bordered={false}>
           <div className={styles.tableList}>
-            {/* <div className={styles.tableListForm}>{this.renderSearchForm()}</div> */}
             <div>
               <ProTable<SysDistrctItem>
-                actionRef={this.actionRef}
-                formRef={this.searchFormRef}
                 scroll={{ x: 'max-content' }}
                 rowSelection={{
                   fixed: 'left',
@@ -613,7 +581,10 @@ class DistrictList extends PureComponent {
                   onSelect: this.onMainTableSelectRow,
                   onChange: this.onMainTableSelectChange,
                 }}
-                loading={loading}
+                headerTitle={loading ? <Spin size="small" /> : undefined}
+                options={{ reload: this.refresh }}
+                onSubmit={this.onSearchFormSubmit}
+                onReset={this.onResetFormClick}
                 rowKey={(record) => record.id}
                 dataSource={list}
                 columns={columns}
@@ -628,26 +599,7 @@ class DistrictList extends PureComponent {
                     });
                   },
                 }}
-                // search={false}
                 pagination={paginationProps}
-                request={(params, sort, filter) => {
-                  console.log(' ---- ==== ====  sort =', sort);
-                  console.log(' ---- ==== ==== =  params params ', params);
-                  console.log(' ---- ==== ==== =');
-                  const nparams = params;
-                  const { pid } = this.state;
-                  if (pid) {
-                    nparams.pid = pid;
-                  }
-                  console.log(' ---- ==== ==== =  params param 111 ', nparams);
-
-                  let nsort = makeupSortKey(sort);
-                  this.refetch({
-                    search: { ...nparams, ...nsort },
-                    pagination: { current: params.current, pageSize: params.pageSize },
-                  });
-                  this.clearSelectRows();
-                }}
                 onChange={this.onMainTableChange}
                 size="small"
                 toolBarRender={() =>
@@ -675,7 +627,20 @@ class DistrictList extends PureComponent {
   }
 }
 
-export default function RoutedPage(props) {
+const ConnectedList = connect(
+  ({
+    loading,
+    sysdistrict,
+  }: {
+    loading: { effects: Record<string, boolean> };
+    sysdistrict: Props['sysdistrict'];
+  }) => ({
+    loading: loading.effects['sysdistrict/fetch'],
+    sysdistrict,
+  })
+)(DistrictList);
+
+export default function RoutedPage() {
   const location = useLocation();
-  return <DistrictList {...props} location={location} />;
+  return <ConnectedList location={location} />;
 }

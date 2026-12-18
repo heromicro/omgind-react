@@ -7,15 +7,8 @@ import store from '@/utils/store';
 export default {
   namespace: 'sysdistrict',
   state: {
-    search: {},
-    pagination: {
-      current: 1,
-      pageSize: 50,
-    },
-    data: {
-      list: [],
-      pagination: {},
-    },
+    data: { list: [], total: 0 },
+    refreshVersion: 0,
     submitting: false,
     formType: '',
     formTitle: '',
@@ -25,44 +18,17 @@ export default {
     formData: {},
   },
   effects: {
-    *fetch({ search, pagination }, { call, put, select }) {
-      let params = {};
-
-      if (search) {
-        params = { ...params, ...search };
-        yield put({
-          type: 'saveSearch',
-          payload: search,
-        });
-      } else {
-        const s = yield select((state) => state.sysdistrict.search);
-        if (s) {
-          params = { ...params, ...s };
-        }
-      }
-
-      if (pagination) {
-        params = { ...params, ...pagination };
-        yield put({
-          type: 'savePagination',
-          payload: pagination,
-        });
-      } else {
-        const p = yield select((state) => state.sysdistrict.pagination);
-        if (p) {
-          params = { ...params, ...p };
-        }
-      }
-
-      const response = yield call(districtService.query, params);
-      const { code, burden } = response;
-      if (code === 0) {
-        yield put({
-          type: 'saveData',
-          payload: burden,
-        });
-      }
-    },
+    fetch: [
+      function* fetch({ params, onTotal }, { call, put }) {
+        const response = yield call(districtService.query, params);
+        if (response?.code !== 0) return;
+        const { list, pagination } = response.burden;
+        const { total } = pagination;
+        yield put({ type: 'saveData', payload: { list: list || [], total } });
+        onTotal(total);
+      },
+      { type: 'takeLatest' },
+    ],
     *loadForm({ payload }, { put }) {
       console.log(' ----- ======  111111  ');
 
@@ -134,7 +100,7 @@ export default {
         ];
       }
     },
-    *submit({ payload, callback = null }, { call, put, select }) {
+    *submit({ payload }, { call, put, select }) {
       yield put({
         type: 'changeSubmitting',
         payload: true,
@@ -171,15 +137,7 @@ export default {
           payload: false,
         });
 
-        let addition = {};
-        if (callback) {
-          addition = callback(success);
-        }
-
-        yield put({
-          type: 'fetch',
-          search: addition,
-        });
+        yield put({ type: 'refreshList' });
       }
     },
     *del({ payload }, { call, put }) {
@@ -187,7 +145,7 @@ export default {
       const { code } = response;
       if (code === 0) {
         message.success('删除成功');
-        yield put({ type: 'fetch' });
+        yield put({ type: 'refreshList' });
       }
     },
     *changeStatus({ payload }, { call, put, select }) {
@@ -206,7 +164,7 @@ export default {
         }
         message.success(msg);
         const data = yield select((state) => state.sysdistrict.data);
-        const newData = { list: [], pagination: data.pagination };
+        const newData = { list: [], total: data.total };
 
         for (let i = 0; i < data.list.length; i += 1) {
           const item = data.list[i];
@@ -267,11 +225,8 @@ export default {
     saveData(state, { payload }) {
       return { ...state, data: payload };
     },
-    saveSearch(state, { payload }) {
-      return { ...state, search: payload };
-    },
-    savePagination(state, { payload }) {
-      return { ...state, pagination: payload };
+    refreshList(state) {
+      return { ...state, refreshVersion: state.refreshVersion + 1 };
     },
     changeFormVisible(state, { payload }) {
       if (payload) {
