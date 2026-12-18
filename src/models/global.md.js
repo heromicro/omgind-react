@@ -47,6 +47,8 @@ export default {
     collapsed: false,
     openKeys: [],
     selectedKeys: [],
+    userStatus: 'idle',
+    menuStatus: 'idle',
     user: {
       user_name: 'admin',
       real_name: '管理员',
@@ -82,77 +84,96 @@ export default {
         payload: [item.id],
       });
     },
-    *fetchUser(_, { call, put }) {
-      const response = yield call(signinService.getCurrentUser);
-      const { code, burden } = response;
-      if (code === 0) {
-        yield put({
-          type: 'saveUser',
-          payload: burden,
-        });
-      }
-    },
-    *fetchMenuTree({ pathname }, { call, put }) {
-      store.remove('admin-current-user-menu');
-      const skey = storeKeys.MenuCache;
-      let list = store.getExpirableItem(skey);
-      if (list && hasFlattenedMenus(list)) {
-        store.remove(skey);
-        list = null;
-      }
-      if (!list) {
-        const response = yield call(signinService.queryMenuTree);
+    fetchUser: [
+      function* fetchUser(_, { call, put }) {
+        yield put({ type: 'accessStatus', payload: { userStatus: 'loading', menuStatus: 'idle' } });
+        try {
+          // The menu cache key is shared across accounts.
+          store.remove(storeKeys.MenuCache);
+          const { code, burden } = yield call(signinService.getCurrentUser);
+          if (
+            code === 0 &&
+            typeof burden?.user_id === 'string' &&
+            (burden.user_id || burden.user_name)
+          ) {
+            yield put({ type: 'saveUser', payload: burden });
+            return;
+          }
+        } catch {
+          // Transport errors are reported by the request layer.
+        }
+        yield put({ type: 'accessStatus', payload: { userStatus: 'failed' } });
+      },
+      { type: 'takeLatest' },
+    ],
+    fetchMenuTree: [
+      function* fetchMenuTree({ pathname }, { call, put }) {
+        yield put({ type: 'accessStatus', payload: { menuStatus: 'loading' } });
+        try {
+          store.remove('admin-current-user-menu');
+          const skey = storeKeys.MenuCache;
+          let list = store.getExpirableItem(skey);
+          if (list && hasFlattenedMenus(list)) {
+            store.remove(skey);
+            list = null;
+          }
+          if (!list) {
+            const response = yield call(signinService.queryMenuTree);
 
-        const { code, burden } = response;
-        if (code === 0) {
-          if (burden.list) {
+            const { code, burden } = response;
+            if (code !== 0 || !Array.isArray(burden?.list))
+              throw new Error('Invalid menu response');
             list = burden.list;
-            if (!hasFlattenedMenus(list)) {
-              store.setExpirableItem(skey, list, 10);
+            if (!hasFlattenedMenus(list)) store.setExpirableItem(skey, list, 10);
+          }
+
+          const menuData = buildMenuTree(list || []);
+          yield put({
+            type: 'saveMenus',
+            payload: menuData,
+          });
+
+          const menuPaths = {};
+          const menuMap = {};
+          const fillData = (data) => {
+            for (let i = 0; i < data.length; i += 1) {
+              menuMap[data[i].id] = data[i];
+              if (data[i].router !== '') {
+                menuPaths[data[i].router] = data[i];
+              }
+              if (data[i].children && data[i].children.length > 0) {
+                fillData(data[i].children);
+              }
             }
-          }
+          };
+          fillData(menuData);
+
+          yield [
+            put({
+              type: 'saveMenuPaths',
+              payload: menuPaths,
+            }),
+            put({
+              type: 'saveMenuMap',
+              payload: menuMap,
+            }),
+            put({
+              type: 'menuEvent',
+              pathname,
+            }),
+          ];
+        } catch {
+          yield put({ type: 'accessStatus', payload: { menuStatus: 'failed' } });
         }
-      }
-
-      const menuData = buildMenuTree(list || []);
-      yield put({
-        type: 'saveMenus',
-        payload: menuData,
-      });
-
-      const menuPaths = {};
-      const menuMap = {};
-      function fillData(data) {
-        for (let i = 0; i < data.length; i += 1) {
-          menuMap[data[i].id] = data[i];
-          if (data[i].router !== '') {
-            menuPaths[data[i].router] = data[i];
-          }
-          if (data[i].children && data[i].children.length > 0) {
-            fillData(data[i].children);
-          }
-        }
-      }
-      fillData(menuData);
-
-      yield [
-        put({
-          type: 'saveMenuPaths',
-          payload: menuPaths,
-        }),
-        put({
-          type: 'saveMenuMap',
-          payload: menuMap,
-        }),
-        put({
-          type: 'menuEvent',
-          pathname,
-        }),
-      ];
-    },
+      },
+      { type: 'takeLatest' },
+    ],
   },
 
   reducers: {
+    accessStatus(state, { payload }) {
+      return { ...state, ...payload };
+    },
     changeLayoutCollapsed(state, { payload }) {
       return {
         ...state,
@@ -172,10 +193,10 @@ export default {
       };
     },
     saveUser(state, { payload }) {
-      return { ...state, user: payload };
+      return { ...state, userStatus: 'ready', user: payload };
     },
     saveMenuPaths(state, { payload }) {
-      return { ...state, menuPaths: payload };
+      return { ...state, menuStatus: 'ready', menuPaths: payload };
     },
     saveMenuMap(state, { payload }) {
       return { ...state, menuMap: payload };

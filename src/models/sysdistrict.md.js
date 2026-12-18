@@ -4,23 +4,40 @@ import qs from 'qs';
 import * as districtService from '@/services/sysdistrict.svc';
 import store from '@/utils/store';
 
+export function validListResponse(response) {
+  const { list, pagination } = response?.burden || {};
+  return (
+    response?.code === 0 &&
+    Number.isSafeInteger(pagination?.total) &&
+    pagination.total >= 0 &&
+    !Array.isArray(pagination) &&
+    ['current', 'pageSize'].every(
+      (key) =>
+        !(key in pagination) || (Number.isSafeInteger(pagination[key]) && pagination[key] > 0)
+    ) &&
+    (Array.isArray(list) || (list == null && pagination.total === 0))
+  );
+}
+
+const initialState = {
+  data: { list: [], total: 0 },
+  listFailed: false,
+  refreshVersion: 0,
+  submitting: false,
+  formType: '',
+  formTitle: '',
+  formID: '',
+  formDrawerOpen: false,
+  formVisible: false,
+  formData: {},
+};
+
 export default {
   namespace: 'sysdistrict',
-  state: {
-    data: { list: [], total: 0 },
-    listFailed: false,
-    refreshVersion: 0,
-    submitting: false,
-    formType: '',
-    formTitle: '',
-    formID: '',
-    formDrawerOpen: false,
-    formVisible: false,
-    formData: {},
-  },
+  state: initialState,
   effects: {
     fetch: [
-      function* fetch({ params, onTotal }, { call, put }) {
+      function* fetch({ params, onTotal, isCurrent }, { call, put }) {
         yield put({ type: 'listPending' });
         let response;
         try {
@@ -29,19 +46,22 @@ export default {
           // The request layer handles transport notifications. Show retry inline only.
           response = null;
         }
-        const { list, pagination } = response?.burden || {};
-        const total = pagination?.total;
-        if (response?.code !== 0 || !Number.isSafeInteger(total) || total < 0) {
+        if (!isCurrent()) return;
+        if (!validListResponse(response)) {
           yield put({ type: 'listFailed' });
           return;
         }
+        const {
+          list,
+          pagination: { total },
+        } = response.burden;
         yield put({ type: 'saveData', payload: { list: list || [], total } });
         onTotal(total);
       },
       { type: 'takeLatest' },
     ],
-    *loadForm({ payload }, { put }) {
-      console.log(' ----- ======  111111  ');
+    *loadForm({ payload, isCurrent }, { put }) {
+      yield put({ type: 'saveFormType', payload: payload.type });
 
       yield put({
         type: 'changeFormDrawerOpen',
@@ -49,10 +69,6 @@ export default {
       });
 
       yield [
-        put({
-          type: 'saveFormType',
-          payload: payload.type,
-        }),
         put({
           type: 'saveFormTitle',
           payload: '新建行政区域',
@@ -81,6 +97,7 @@ export default {
           }),
           put({
             type: 'fetchForm',
+            isCurrent,
             payload: { id: payload.id },
           }),
         ];
@@ -95,8 +112,15 @@ export default {
         ];
       }
     },
-    *fetchForm({ payload }, { call, put }) {
+    *fetchForm({ payload, isCurrent }, { call, put, select }) {
       const response = yield call(districtService.get, payload.id);
+      if (
+        !isCurrent() ||
+        !(yield select(
+          ({ sysdistrict }) => sysdistrict.formDrawerOpen && sysdistrict.formID === payload.id
+        ))
+      )
+        return;
       const { code, burden } = response;
       if (code === 0) {
         yield [
@@ -111,7 +135,7 @@ export default {
         ];
       }
     },
-    *submit({ payload }, { call, put, select }) {
+    *submit({ payload, isCurrent }, { call, put, select }) {
       yield put({
         type: 'changeSubmitting',
         payload: true,
@@ -136,6 +160,7 @@ export default {
         }
       }
 
+      if (!isCurrent()) return;
       yield put({
         type: 'changeSubmitting',
         payload: false,
@@ -151,15 +176,16 @@ export default {
         yield put({ type: 'refreshList' });
       }
     },
-    *del({ payload }, { call, put }) {
+    *del({ payload, isCurrent }, { call, put }) {
       const response = yield call(districtService.del, payload.id);
+      if (!isCurrent()) return;
       const { code } = response;
       if (code === 0) {
         message.success('删除成功');
         yield put({ type: 'refreshList' });
       }
     },
-    *changeStatus({ payload }, { call, put, select }) {
+    *changeStatus({ payload, isCurrent }, { call, put, select }) {
       let response;
       if (payload.is_active === true) {
         response = yield call(districtService.enable, payload.id);
@@ -167,6 +193,7 @@ export default {
         response = yield call(districtService.disable, payload.id);
       }
 
+      if (!isCurrent()) return;
       const { code } = response;
       if (code === 0) {
         let msg = '启用成功';
@@ -192,7 +219,7 @@ export default {
       }
     },
 
-    *fetchAllDistricts({ params, callback = null }, { call, put, select }) {
+    *fetchAllDistricts({ params, callback = null, userId, isCurrent }, { call, put, select }) {
       const nparams = params;
       let mkey = nparams.pid;
       if (nparams && (nparams.pid === '' || nparams.pid === null || nparams.pid === undefined)) {
@@ -207,12 +234,13 @@ export default {
         nparams.pageSize = 100;
       }
 
-      let skey = qs.stringify(nparams);
+      const skey = qs.stringify({ userId, ...nparams });
       // console.log(' ----- === ----- == skey == ', skey);
 
       let list = store.getExpirableItem(skey);
       if (!list || list.length === 0) {
         let response = yield call(districtService.getSubs, nparams.pid, nparams);
+        if (!isCurrent()) return;
         const { code, burden } = response;
         if (code === 0) {
           list = burden.list || [];
@@ -233,6 +261,9 @@ export default {
     },
   },
   reducers: {
+    resetAccess() {
+      return initialState;
+    },
     listPending(state) {
       return { ...state, listFailed: false, data: { ...state.data, list: [] } };
     },

@@ -1,16 +1,9 @@
 import { createDrawerNavigation } from '@/utils/urlDrawer';
-import { createPagination } from '@/utils/urlPagination';
+import { drawerDefaults } from '@/utils/urlList';
 import { history } from '@umijs/max';
 
-export const pageSizes = [10, 20, 50, 100];
-export const maxDepth = 8;
-
-export const { readPagination, setPagination, resetPagination, correctPagination } =
-  createPagination(() => history, { current: 1, pageSize: 10, pageSizeOptions: pageSizes });
-
-export const { getDrawerStack, openDrawer, closeDrawer, seedDrawerHistory } =
+export const { getDrawerStack, openDrawer, closeDrawer, clearDrawers, seedDrawerHistory } =
   createDrawerNavigation(() => history, {
-    keys: ['detail'],
+    ...drawerDefaults,
     aliases: { 'district.detail': 'detail' },
-    maxDepth,
   });

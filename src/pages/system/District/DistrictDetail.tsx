@@ -1,21 +1,15 @@
 import PButton from '@/components/PermButton';
 import type { SysDistrctItem } from '@/scheme/sysdistrict.sch';
 import * as districtService from '@/services/sysdistrict.svc';
-import { checkActionPermission } from '@/utils/checkPermission';
-import context from '@/utils/context';
 import { finish, reconcile, type Animation } from '@/utils/drawerStack';
+import type { DrawerEntry } from '@/utils/urlDrawer';
+import { drawerDefaults } from '@/utils/urlList';
 import { PlusOutlined } from '@ant-design/icons';
 import { useLocation } from '@umijs/max';
 import { Alert, Badge, Button, Descriptions, Drawer, Skeleton, Space } from 'antd';
-import React, { useContext, useEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import styles from './DistrictDetail.less';
-import {
-  closeDrawer,
-  getDrawerStack,
-  maxDepth,
-  openDrawer,
-  seedDrawerHistory,
-} from './districtUrl';
+import { closeDrawer, getDrawerStack, openDrawer, seedDrawerHistory } from './districtUrl';
 
 type Actions = {
   onAddClick: () => void;
@@ -24,20 +18,15 @@ type Actions = {
 
 export default function DistrictDetails({ formOpen, ...props }: Actions & { formOpen: boolean }) {
   const { hash } = useLocation();
-  const { menuPaths } = useContext(context.GlobalContext) as { menuPaths?: object };
-  const allowed = checkActionPermission(menuPaths, 'view');
-  const [animation, setAnimation] = useState<Animation>({ ids: [], phase: 'idle' });
+  const [pending] = useState(() => new Map<string, Promise<District>>());
+  const [animation, setAnimation] = useState<Animation<DrawerEntry>>({ ids: [], phase: 'idle' });
   useEffect(seedDrawerHistory, []);
   useEffect(() => {
-    setAnimation((current) =>
-      reconcile(
-        current,
-        getDrawerStack(hash).map((entry) => entry.id)
-      )
-    );
+    setAnimation((current) => reconcile(current, getDrawerStack(hash)));
   }, [hash, animation]);
 
-  const { ids, phase } = animation;
+  const { ids: entries, phase } = animation;
+  const ids = entries.map((entry) => entry.id);
   return ids.reduceRight<React.ReactNode>((child, id, index) => {
     // Portals are siblings in the DOM. Offset each ancestor by all visible descendants.
     const top = index === ids.length - 1;
@@ -49,7 +38,7 @@ export default function DistrictDetails({ formOpen, ...props }: Actions & { form
         ids={ids}
         distance={48 * Math.max(1, ids.length - index - (phase === 'closing' ? 2 : 1))}
         index={index}
-        allowed={allowed}
+        pending={pending}
         active={top && phase !== 'closing' && !formOpen}
         open={!top || phase !== 'closing'}
         afterOpenChange={(opened) => {
@@ -63,7 +52,6 @@ export default function DistrictDetails({ formOpen, ...props }: Actions & { form
 }
 
 type District = SysDistrctItem & { merge_sname?: string; sort?: number };
-const pending = new Map<string, Promise<District>>();
 
 async function loadDistrict(id: string): Promise<District> {
   if (id === '.' || id === '..') throw new Error('行政区域编号无效');
@@ -80,7 +68,7 @@ function DistrictDetail({
   ids,
   index,
   distance,
-  allowed,
+  pending,
   active,
   open,
   afterOpenChange,
@@ -92,7 +80,7 @@ function DistrictDetail({
   ids: string[];
   index: number;
   distance: number;
-  allowed: boolean;
+  pending: Map<string, Promise<District>>;
   active: boolean;
   open: boolean;
   afterOpenChange: (visible: boolean) => void;
@@ -102,7 +90,6 @@ function DistrictDetail({
   const [failure, setFailure] = useState('');
   const [attempt, setAttempt] = useState(0);
   useEffect(() => {
-    if (!allowed) return undefined;
     let live = true;
     setFailure('');
     const request = pending.get(id) ?? loadDistrict(id).finally(() => pending.delete(id));
@@ -118,9 +105,9 @@ function DistrictDetail({
     return () => {
       live = false;
     };
-  }, [id, allowed, attempt]);
-  const detailData = allowed ? record : undefined;
-  const error = allowed ? failure : '无权查看此行政区域';
+  }, [id, pending, attempt]);
+  const detailData = record;
+  const error = failure;
   const parentId = detailData?.parent?.id || detailData?.pid;
   const onClose = () => {
     if (active) closeDrawer();
@@ -182,7 +169,7 @@ function DistrictDetail({
           type="error"
           showIcon
           title={error}
-          action={allowed && <Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
+          action={<Button onClick={() => setAttempt((n) => n + 1)}>重试</Button>}
         />
       )}
       {!detailData && !error && <Skeleton active />}
@@ -195,7 +182,7 @@ function DistrictDetail({
             <Descriptions.Item label="上级" key="parent">
               {parentId &&
               detailData.parent?.name &&
-              ids.length < maxDepth &&
+              ids.length < drawerDefaults.maxDepth &&
               !ids.includes(parentId) ? (
                 <Button
                   type="link"

@@ -1,6 +1,6 @@
 import type { history } from '@umijs/max';
 
-type Entry = { key: string; id: string };
+export type DrawerEntry = { key: string; id: string };
 type Options = {
   keys: readonly string[];
   aliases?: Record<string, string>;
@@ -19,7 +19,7 @@ export function createDrawerNavigation(getHistory: () => typeof history, options
   }
 
   function getDrawerStack(hash = getHistory().location.hash) {
-    const stack: Entry[] = [];
+    const stack: DrawerEntry[] = [];
     for (const [name, id] of new URLSearchParams(hash.replace(/^#/, ''))) {
       const key = supportedKey(name);
       if (key && id) stack.push({ key, id });
@@ -28,7 +28,7 @@ export function createDrawerNavigation(getHistory: () => typeof history, options
     return stack;
   }
 
-  function stackHash(hash: string, stack: Entry[]) {
+  function stackHash(hash: string, stack: DrawerEntry[]) {
     const parts = hash
       .replace(/^#/, '')
       .split('&')
@@ -40,22 +40,22 @@ export function createDrawerNavigation(getHistory: () => typeof history, options
     return parts.length ? `#${parts.join('&')}` : '';
   }
 
-  function destination(stack: Entry[]) {
+  function destination(stack: DrawerEntry[]) {
     const { pathname, search, hash } = getHistory().location;
     return { pathname, search, hash: stackHash(hash, stack) };
   }
 
-  function parentUrl(stack: Entry[]) {
+  function parentUrl(stack: DrawerEntry[]) {
     const { pathname, search, hash } = destination(stack.slice(0, -1));
     return pathname + search + hash;
   }
 
-  function hasParent(stack: Entry[]) {
+  function hasParent(stack: DrawerEntry[]) {
     const state = getHistory().location.state as Record<string, unknown>;
     return state?.[marker] === parentUrl(stack);
   }
 
-  function push(stack: Entry[]) {
+  function push(stack: DrawerEntry[]) {
     const router = getHistory();
     const state = router.location.state as Record<string, unknown>;
     router.push(destination(stack), { ...state, [marker]: parentUrl(stack) });
@@ -75,6 +75,15 @@ export function createDrawerNavigation(getHistory: () => typeof history, options
     if (!stack.some((entry) => entry.key === key && entry.id === id)) push([...stack, { key, id }]);
   }
 
+  function clearDrawers() {
+    const router = getHistory();
+    const target = destination([]);
+    if (target.hash === router.location.hash) return;
+    const state = { ...(router.location.state as Record<string, unknown>) };
+    delete state[marker];
+    router.replace(target, state);
+  }
+
   function closeDrawer() {
     const stack = getDrawerStack();
     if (!stack.length) return;
@@ -83,5 +92,5 @@ export function createDrawerNavigation(getHistory: () => typeof history, options
     else router.replace(destination(stack.slice(0, -1)), router.location.state);
   }
 
-  return { getDrawerStack, stackHash, seedDrawerHistory, openDrawer, closeDrawer };
+  return { getDrawerStack, stackHash, seedDrawerHistory, openDrawer, closeDrawer, clearDrawers };
 }

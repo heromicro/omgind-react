@@ -1,7 +1,7 @@
 import type { ColumnsState, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { connect, history, useLocation } from '@umijs/max';
-import { Button, Card, Modal, Select, Space, Spin, Tag } from 'antd';
+import { Alert, Button, Card, Modal, Select, Space, Spin, Tag } from 'antd';
 import isEqual from 'lodash/isEqual';
 import React, { PureComponent } from 'react';
 
@@ -11,22 +11,24 @@ import { showPButtons } from '@/utils/uiutil';
 
 import { SysDistrctItem } from '@/scheme/sysdistrict.sch';
 
+import { getPageAccess } from '@/utils/checkPermission';
 import { makeupSortKey } from '@/utils/urlutil';
 
 import DistrictDetails from './DistrictDetail';
 import DistrictDrawerForm from './DistrictDrawerForm';
 
-import styles from './DistrictList.less';
 import {
   correctPagination,
-  openDrawer,
   pageSizes,
   readPagination,
   resetPagination,
   setPagination,
-} from './districtUrl';
+} from '@/utils/urlList';
+import styles from './DistrictList.less';
+import { clearDrawers, openDrawer } from './districtUrl';
 
 type Props = {
+  access: ReturnType<typeof getPageAccess>;
   location: ReturnType<typeof useLocation>;
   dispatch: (action: object) => void;
   loading: boolean;
@@ -35,6 +37,7 @@ type Props = {
     listFailed: boolean;
     refreshVersion: number;
     formDrawerOpen: boolean;
+    formType: string;
   };
 };
 
@@ -75,6 +78,7 @@ const initialState = {
   filters: {},
   sort: {} as Record<string, 'ascend' | 'descend'>,
   revision: 0,
+  paginationValidated: false,
 };
 
 class DistrictList extends PureComponent<Props, typeof initialState> {
@@ -85,8 +89,8 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   componentDidMount() {
     this.mounted = true;
     this.syncList();
-    const { dispatch } = this.props;
-    dispatch({
+    if (!this.props.access.query) return;
+    this.dispatch({
       type: 'sysdistrict/fetchAllDistricts',
       params: { pid: '', is_real: true },
       callback: (res) => {
@@ -112,6 +116,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   onItemEditClick = (item) => {
+    if (!this.mounted || !this.props.access.edit) return;
     this.dispatch({
       type: 'sysdistrict/loadForm',
       payload: {
@@ -122,6 +127,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   onAddClick = () => {
+    if (!this.mounted || !this.props.access.add) return;
     this.dispatch({
       type: 'sysdistrict/loadForm',
       payload: {
@@ -131,6 +137,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   onItemDelClick = (item) => {
+    if (!this.mounted || !this.props.access.del) return;
     Modal.confirm({
       title: `确定删除【行政区域：${item.name}】？`,
       okText: '确认',
@@ -141,6 +148,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   onDelOKClick(id) {
+    if (!this.mounted || !this.props.access.del) return;
     this.dispatch({
       type: 'sysdistrict/del',
       payload: { id },
@@ -183,6 +191,10 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   componentDidUpdate() {
+    const { access, sysdistrict } = this.props;
+    if (sysdistrict.formDrawerOpen && !(sysdistrict.formType === 'E' ? access.edit : access.add)) {
+      this.onDataFormClose();
+    }
     this.syncList();
   }
 
@@ -190,11 +202,16 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
 
   componentWillUnmount() {
     this.mounted = false;
+    this.lastQuery = undefined;
+    this.props.dispatch({ type: 'sysdistrict/resetAccess' });
   }
 
   // A form update may render before Umi publishes the matching URL.
   syncList = () => {
-    const { location, sysdistrict } = this.props;
+    const { access, location, sysdistrict } = this.props;
+    if (!access.ready || location.pathname !== history.location.pathname) return;
+    if (!access.query || !access.view) clearDrawers();
+    if (!access.query) return;
     if (location.search !== history.location.search) return;
     const { current, pageSize, needsCorrection } = readPagination(location.search);
     if (needsCorrection) {
@@ -217,7 +234,11 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
           location.search !== history.location.search
         )
           return;
+        // Seed only after the final page is known, never on the invalid parent URL.
         correctPagination(total);
+        if (history.location.search === location.search && !this.state.paginationValidated) {
+          this.setState({ paginationValidated: true });
+        }
       },
     });
   };
@@ -267,10 +288,9 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   onDataFormSubmit = (data) => {
-    console.log(' ---- --- == === data ', data);
-    const { dispatch } = this.props;
-
-    dispatch({
+    const { access, sysdistrict } = this.props;
+    if (!(sysdistrict.formType === 'E' ? access.edit : access.add)) return;
+    this.dispatch({
       type: 'sysdistrict/submit',
       payload: data,
     });
@@ -288,8 +308,13 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   };
 
   dispatch = (action) => {
-    const { dispatch } = this.props;
-    dispatch(action);
+    const { dispatch, access } = this.props;
+    if (!this.mounted || !access.query) return;
+    dispatch({
+      ...action,
+      userId: access.userId,
+      isCurrent: () => this.mounted && this.props.access.query,
+    });
   };
 
   onCountrySelectChange = (country: string) => {
@@ -318,7 +343,24 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
     return <DistrictDrawerForm width={850} onSubmit={this.onDataFormSubmit} />;
   }
 
+  retryAccess = () => {
+    const { dispatch, location } = this.props;
+    dispatch({ type: 'global/fetchUser' });
+    dispatch({ type: 'global/fetchMenuTree', pathname: location.pathname });
+  };
+
   render() {
+    const { access } = this.props;
+    if (access.failed)
+      return (
+        <Alert
+          type="error"
+          title="权限加载失败"
+          action={<Button onClick={this.retryAccess}>重试</Button>}
+        />
+      );
+    if (!access.ready) return <Spin />;
+    if (!access.query) return <Alert type="warning" title="无权查询行政区域" />;
     const {
       loading,
       sysdistrict: {
@@ -535,6 +577,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
         fixed: 'right',
         width: '60px',
         render: (val, record, row) => {
+          if (!access.view) return null;
           return (
             <PButton
               type="link"
@@ -557,7 +600,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
       showTotal: (count) => <span>共{count}条</span>,
       current,
       pageSize,
-      total,
+      total: this.state.paginationValidated ? total : 0,
       pageSizeOptions: pageSizes,
     };
 
@@ -581,7 +624,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
                 onSubmit={this.onSearchFormSubmit}
                 onReset={this.onResetFormClick}
                 rowKey={(record) => record.id}
-                dataSource={list}
+                dataSource={this.state.paginationValidated ? list : []}
                 locale={
                   listFailed
                     ? {
@@ -622,31 +665,47 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
             </div>
           </div>
         </Card>
-        <DistrictDetails
-          onAddClick={this.onAddClick}
-          onEdit={this.onItemEditClick}
-          formOpen={formDrawerOpen}
-        />
-        {this.renderDrawerForm()}
+        {access.view && this.state.paginationValidated && (
+          <DistrictDetails
+            onAddClick={this.onAddClick}
+            onEdit={this.onItemEditClick}
+            formOpen={formDrawerOpen}
+          />
+        )}
+        {this.state.paginationValidated &&
+          (this.props.sysdistrict.formType === 'E' ? access.edit : access.add) &&
+          this.renderDrawerForm()}
       </PageHeaderLayout>
     );
   }
 }
 
-const ConnectedList = connect(
+type RoutedProps = Omit<Props, 'location' | 'access'> & {
+  global: Parameters<typeof getPageAccess>[0];
+  effects: Record<string, boolean>;
+};
+
+function RoutedPage({ global, effects, ...props }: RoutedProps) {
+  const location = useLocation();
+  const access = getPageAccess(global, effects, location.pathname);
+  // Unmounting also invalidates callbacks, local selections and in-flight detail data.
+  const scope = JSON.stringify([access.userId, access.ready, access.query]);
+  return <DistrictList key={scope} {...props} location={location} access={access} />;
+}
+
+export default connect(
   ({
+    global,
     loading,
     sysdistrict,
   }: {
-    loading: { effects: Record<string, boolean> };
+    global: RoutedProps['global'];
+    loading: { effects: RoutedProps['effects'] };
     sysdistrict: Props['sysdistrict'];
   }) => ({
+    global,
+    effects: loading.effects,
     loading: loading.effects['sysdistrict/fetch'],
     sysdistrict,
   })
-)(DistrictList);
-
-export default function RoutedPage() {
-  const location = useLocation();
-  return <ConnectedList location={location} />;
-}
+)(RoutedPage);
