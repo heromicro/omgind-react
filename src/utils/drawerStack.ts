@@ -1,19 +1,3 @@
-const key = 'district.detail';
-
-export function parseStack(hash: string) {
-  return new URLSearchParams(hash.replace(/^#/, '')).getAll(key).filter(Boolean);
-}
-
-export function stackHash(hash: string, ids: string[]) {
-  // Leave unrelated anchors and their escaping alone.
-  const parts = hash
-    .replace(/^#/, '')
-    .split('&')
-    .filter((part) => part && !new URLSearchParams(part).has(key));
-  for (const id of ids) parts.push(new URLSearchParams([[key, id]]).toString());
-  return parts.length ? `#${parts.join('&')}` : '';
-}
-
 export type Animation = {
   ids: string[];
   phase: 'idle' | 'opening' | 'closing';

@@ -1,7 +1,7 @@
 import type { ColumnsState, ProColumns } from '@ant-design/pro-components';
 import { ProTable } from '@ant-design/pro-components';
 import { connect, history, useLocation } from '@umijs/max';
-import { Card, Modal, Select, Space, Spin, Tag } from 'antd';
+import { Button, Card, Modal, Select, Space, Spin, Tag } from 'antd';
 import isEqual from 'lodash/isEqual';
 import React, { PureComponent } from 'react';
 
@@ -15,10 +15,16 @@ import { makeupSortKey } from '@/utils/urlutil';
 
 import DistrictDetails from './DistrictDetail';
 import DistrictDrawerForm from './DistrictDrawerForm';
-import { openDistrict } from './districtHistory';
 
 import styles from './DistrictList.less';
-import { pageSearch, pageSizes, readPagination, type Pagination } from './districtPagination';
+import {
+  correctPagination,
+  openDrawer,
+  pageSizes,
+  readPagination,
+  resetPagination,
+  setPagination,
+} from './districtUrl';
 
 type Props = {
   location: ReturnType<typeof useLocation>;
@@ -26,19 +32,11 @@ type Props = {
   loading: boolean;
   sysdistrict: {
     data: { list: SysDistrctItem[]; total: number };
+    listFailed: boolean;
     refreshVersion: number;
     formDrawerOpen: boolean;
   };
 };
-
-function navigate(pagination?: Pagination, correct = false) {
-  const { pathname, search, hash, state } = history.location;
-  const next = pageSearch(search, pagination);
-  if (search === next) return;
-  const target = { pathname, search: next, hash };
-  if (correct) history.replace(target, state);
-  else history.push(target, state);
-}
 
 const initialState = {
   selectedRowKeys: [] as React.Key[],
@@ -200,7 +198,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
     if (location.search !== history.location.search) return;
     const { current, pageSize, needsCorrection } = readPagination(location.search);
     if (needsCorrection) {
-      navigate({ current, pageSize }, true);
+      correctPagination();
       return;
     }
     const { search, filters, sort, revision } = this.state;
@@ -219,8 +217,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
           location.search !== history.location.search
         )
           return;
-        const last = Math.max(1, Math.ceil(total / pageSize));
-        if (current > last) navigate({ current: last, pageSize }, true);
+        correctPagination(total);
       },
     });
   };
@@ -230,10 +227,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
   onMainTableChange = (pagination, filters, sorter, { action }) => {
     const { current, pageSize } = readPagination(history.location.search);
     if (action === 'paginate') {
-      navigate({
-        current: pagination.pageSize === pageSize ? pagination.current : 1,
-        pageSize: pagination.pageSize,
-      });
+      setPagination(pagination);
       return;
     }
     const sort = {};
@@ -241,12 +235,12 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
       if (field && order) sort[field] = order;
     });
     const active = Object.fromEntries(Object.entries(filters).filter(([, value]) => value != null));
-    if (current !== 1) navigate({ current: 1, pageSize });
+    if (current !== 1) setPagination({ current: 1, pageSize });
     this.setState({ sort, filters: active });
   };
 
   onResetFormClick = () => {
-    navigate();
+    resetPagination();
     this.setState(({ revision }) => ({
       country: undefined,
       province: undefined,
@@ -268,7 +262,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
         ([, value]) => value != null && value !== ''
       )
     );
-    if (current !== 1) navigate({ current: 1, pageSize });
+    if (current !== 1) setPagination({ current: 1, pageSize });
     this.setState(({ revision }) => ({ search, revision: revision + 1 }));
   };
 
@@ -329,6 +323,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
       loading,
       sysdistrict: {
         data: { list, total },
+        listFailed,
         formDrawerOpen,
       },
     } = this.props;
@@ -545,7 +540,7 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
               type="link"
               code="view"
               onClick={() => {
-                openDistrict(record.id);
+                openDrawer('detail', record.id);
               }}
             >
               查看
@@ -587,6 +582,17 @@ class DistrictList extends PureComponent<Props, typeof initialState> {
                 onReset={this.onResetFormClick}
                 rowKey={(record) => record.id}
                 dataSource={list}
+                locale={
+                  listFailed
+                    ? {
+                        emptyText: (
+                          <Space>
+                            行政区域加载失败<Button onClick={this.refresh}>重试</Button>
+                          </Space>
+                        ),
+                      }
+                    : undefined
+                }
                 columns={columns}
                 columnsState={{
                   persistenceType: 'localStorage',

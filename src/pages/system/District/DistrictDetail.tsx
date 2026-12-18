@@ -3,13 +3,19 @@ import type { SysDistrctItem } from '@/scheme/sysdistrict.sch';
 import * as districtService from '@/services/sysdistrict.svc';
 import { checkActionPermission } from '@/utils/checkPermission';
 import context from '@/utils/context';
+import { finish, reconcile, type Animation } from '@/utils/drawerStack';
 import { PlusOutlined } from '@ant-design/icons';
 import { useLocation } from '@umijs/max';
 import { Alert, Badge, Button, Descriptions, Drawer, Skeleton, Space } from 'antd';
 import React, { useContext, useEffect, useState } from 'react';
 import styles from './DistrictDetail.less';
-import { closeDistrict, openDistrict, seedHistory } from './districtHistory';
-import { finish, parseStack, reconcile, type Animation } from './districtStack';
+import {
+  closeDrawer,
+  getDrawerStack,
+  maxDepth,
+  openDrawer,
+  seedDrawerHistory,
+} from './districtUrl';
 
 type Actions = {
   onAddClick: () => void;
@@ -21,9 +27,14 @@ export default function DistrictDetails({ formOpen, ...props }: Actions & { form
   const { menuPaths } = useContext(context.GlobalContext) as { menuPaths?: object };
   const allowed = checkActionPermission(menuPaths, 'view');
   const [animation, setAnimation] = useState<Animation>({ ids: [], phase: 'idle' });
-  useEffect(seedHistory, []);
+  useEffect(seedDrawerHistory, []);
   useEffect(() => {
-    setAnimation((current) => reconcile(current, parseStack(hash)));
+    setAnimation((current) =>
+      reconcile(
+        current,
+        getDrawerStack(hash).map((entry) => entry.id)
+      )
+    );
   }, [hash, animation]);
 
   const { ids, phase } = animation;
@@ -112,7 +123,7 @@ function DistrictDetail({
   const error = allowed ? failure : '无权查看此行政区域';
   const parentId = detailData?.parent?.id || detailData?.pid;
   const onClose = () => {
-    if (active) closeDistrict();
+    if (active) closeDrawer();
   };
 
   return (
@@ -182,12 +193,15 @@ function DistrictDetail({
               {detailData.name}
             </Descriptions.Item>
             <Descriptions.Item label="上级" key="parent">
-              {parentId && detailData.parent?.name && !ids.includes(parentId) ? (
+              {parentId &&
+              detailData.parent?.name &&
+              ids.length < maxDepth &&
+              !ids.includes(parentId) ? (
                 <Button
                   type="link"
                   style={{ padding: 0, height: 'auto' }}
                   disabled={!active}
-                  onClick={() => openDistrict(parentId)}
+                  onClick={() => openDrawer('detail', parentId)}
                 >
                   {detailData.parent.name}
                 </Button>

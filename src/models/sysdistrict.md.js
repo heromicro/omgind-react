@@ -8,6 +8,7 @@ export default {
   namespace: 'sysdistrict',
   state: {
     data: { list: [], total: 0 },
+    listFailed: false,
     refreshVersion: 0,
     submitting: false,
     formType: '',
@@ -20,10 +21,20 @@ export default {
   effects: {
     fetch: [
       function* fetch({ params, onTotal }, { call, put }) {
-        const response = yield call(districtService.query, params);
-        if (response?.code !== 0) return;
-        const { list, pagination } = response.burden;
-        const { total } = pagination;
+        yield put({ type: 'listPending' });
+        let response;
+        try {
+          response = yield call(districtService.query, params);
+        } catch {
+          // The request layer handles transport notifications. Show retry inline only.
+          response = null;
+        }
+        const { list, pagination } = response?.burden || {};
+        const total = pagination?.total;
+        if (response?.code !== 0 || !Number.isSafeInteger(total) || total < 0) {
+          yield put({ type: 'listFailed' });
+          return;
+        }
         yield put({ type: 'saveData', payload: { list: list || [], total } });
         onTotal(total);
       },
@@ -222,6 +233,12 @@ export default {
     },
   },
   reducers: {
+    listPending(state) {
+      return { ...state, listFailed: false, data: { ...state.data, list: [] } };
+    },
+    listFailed(state) {
+      return { ...state, listFailed: true };
+    },
     saveData(state, { payload }) {
       return { ...state, data: payload };
     },
